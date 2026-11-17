@@ -165,6 +165,19 @@ export default async function HomePage() {
           </Link>
         </div>
 
+        {/* การ์ดจัดเมนูอาหาร */}
+        <Link
+          href="/meals"
+          className="group flex items-center gap-3 rounded-3xl border-2 border-mint-200/80 bg-white p-3.5 shadow-sm transition-all hover:border-mint-400 hover:shadow-md active:scale-[0.98]"
+        >
+          <div className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-mint-100 to-air-100 text-2xl">🍚</div>
+          <div className="flex-1">
+            <h3 className="text-base font-bold text-ink">จัดเมนูอาหาร</h3>
+            <p className="text-xs font-medium text-ink-soft">สุ่มจัดแต่ละมื้อตามเงื่อนไข</p>
+          </div>
+          <span className="text-base font-bold text-mint-700 opacity-70">→</span>
+        </Link>
+
         {/* เมนูแถว 3: สิ่งที่ต้องทำ และ ประวัติการสั่ง (2 คอลัมน์) */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           {/* การ์ดสิ่งที่ต้องทำ */}
