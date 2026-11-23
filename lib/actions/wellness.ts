@@ -3,13 +3,43 @@
 import { revalidatePath } from "next/cache";
 import { requireMember } from "../auth";
 import { db } from "../db";
-import { isWellnessDay, thaiToday } from "../wellness";
+import { foodMeals, isWellnessDay, thaiToday, type FoodMeal } from "../wellness";
 
 type Result = { ok: true } | { ok: false; error: string };
 
 function saved(): Result {
   revalidatePath("/wellness");
   return { ok: true };
+}
+
+export async function saveWellnessFood(day: string, meal: FoodMeal, input: string): Promise<Result> {
+  const { family } = await requireMember();
+  const food = typeof input === "string" ? input.trim() : "";
+  if (!isWellnessDay(day, thaiToday()) || !foodMeals.some(({ id }) => id === meal)) {
+    return { ok: false, error: "วันที่หรือมื้ออาหารไม่ถูกต้อง" };
+  }
+  if (!food || food.length > 240) return { ok: false, error: "กรุณากรอกชื่ออาหารไม่เกิน 240 ตัวอักษร" };
+  const { error } = await db().from("wellness_food").upsert({ family_id: family.id, day, meal, food }, {
+    onConflict: "family_id,day,meal",
+  });
+  return error ? { ok: false, error: "บันทึกอาหารไม่สำเร็จ กรุณาลองอีกครั้ง" } : saved();
+}
+
+export async function saveWellnessWaist(day: string, centimeters: number, originalDay?: string): Promise<Result> {
+  const { family } = await requireMember();
+  const today = thaiToday();
+  if (!isWellnessDay(day, today) || (originalDay !== undefined && !isWellnessDay(originalDay, today))) {
+    return { ok: false, error: "กรุณาเลือกวันที่ที่ถูกต้อง" };
+  }
+  if (!Number.isFinite(centimeters) || centimeters < 0.01 || centimeters > 999) {
+    return { ok: false, error: "กรุณากรอกรอบเอวที่ถูกต้อง" };
+  }
+  const table = db().from("wellness_waist");
+  const { error } = originalDay
+    ? await table.update({ day, centimeters }).eq("family_id", family.id).eq("day", originalDay).select("day").single()
+    : await table.insert({ family_id: family.id, day, centimeters });
+  if (error?.code === "23505") return { ok: false, error: "วันที่นี้มีรอบเอวแล้ว กรุณาแก้ไขจากประวัติ" };
+  return error ? { ok: false, error: "บันทึกรอบเอวไม่สำเร็จ กรุณาลองอีกครั้ง" } : saved();
 }
 
 export async function saveWeight(day: string, kilograms: number, originalDay?: string): Promise<Result> {

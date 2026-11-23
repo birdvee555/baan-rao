@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { addWellnessHabit, saveWeight, setWellnessHabit } from "@/lib/actions/wellness";
 import { dayOffset, showDay, thaiToday, weekStart, type HabitCheck, type WeightEntry, type WellnessHabit } from "@/lib/wellness";
 import Sheet from "./Sheet";
@@ -11,23 +11,25 @@ const card = "space-y-3 rounded-3xl border border-mint-100 bg-white p-4 shadow-s
 const primary = "min-h-11 rounded-2xl bg-mint-700 px-4 font-semibold text-white disabled:opacity-50";
 const field = "min-h-11 w-full rounded-xl border border-mint-200 bg-white px-3";
 
-function WeightChart({ today, entries }: { today: string; entries: WeightEntry[] }) {
+export function WellnessChart({ today, entries, label, unit }: {
+  today: string; entries: { day: string; value: number }[]; label: string; unit: string;
+}) {
   const start = dayOffset(today, -29);
   const points = entries.filter(({ day }) => day >= start && day <= today).reverse();
-  if (!points.length) return <p className="text-sm text-ink-soft">บันทึกน้ำหนักเพื่อเริ่มดูกราฟ</p>;
+  if (!points.length) return <p className="text-sm text-ink-soft">ยังไม่มีข้อมูลในช่วง 30 วันนี้</p>;
 
-  const min = Math.floor(Math.min(...points.map((point) => point.kilograms)) - 0.5);
-  const max = Math.ceil(Math.max(...points.map((point) => point.kilograms)) + 0.5);
-  const positions = points.map(({ day, kilograms }) => ({
+  const min = Math.floor(Math.min(...points.map((point) => point.value)) - 0.5);
+  const max = Math.ceil(Math.max(...points.map((point) => point.value)) + 0.5);
+  const positions = points.map(({ day, value }) => ({
     day,
-    kilograms,
+    value,
     x: 47 + (Date.parse(day) - Date.parse(start)) / 86400000 / 29 * 274,
-    y: 140 - (kilograms - min) / (max - min) * 120,
+    y: 140 - (value - min) / (max - min) * 120,
   }));
 
   return (
     <figure>
-      <svg viewBox="0 0 336 158" className="w-full text-mint-700" role="img" aria-label="กราฟน้ำหนักย้อนหลัง 30 วัน หน่วยกิโลกรัม">
+      <svg viewBox="0 0 336 158" className="w-full text-mint-700" role="img" aria-label={label}>
         {[max, (max + min) / 2, min].map((value, index) => (
           <g key={index}>
             <text x="38" y={24 + index * 60} textAnchor="end" fontSize="12" fill="#475569">{value}</text>
@@ -35,9 +37,9 @@ function WeightChart({ today, entries }: { today: string; entries: WeightEntry[]
           </g>
         ))}
         <polyline points={positions.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" />
-        {positions.map(({ day, kilograms, x, y }) => (
+        {positions.map(({ day, value, x, y }) => (
           <circle key={day} cx={x} cy={y} r="3.5" fill="currentColor">
-            <title>{`${showDay(day)} · ${kilograms} กก.`}</title>
+            <title>{`${showDay(day)} · ${value} ${unit}`}</title>
           </circle>
         ))}
       </svg>
@@ -49,7 +51,7 @@ function WeightChart({ today, entries }: { today: string; entries: WeightEntry[]
 }
 
 export default function Wellness({
-  today, weights, history, hasOlder, viewingOlder, habits, checks,
+  today, weights, history, hasOlder, viewingOlder, habits, checks, foodLog, waistLog,
 }: {
   today: string;
   weights: WeightEntry[];
@@ -58,6 +60,8 @@ export default function Wellness({
   viewingOlder: boolean;
   habits: WellnessHabit[];
   checks: HabitCheck[];
+  foodLog: ReactNode;
+  waistLog: ReactNode;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -114,6 +118,8 @@ export default function Wellness({
         </button>
       </section>
 
+      {foodLog}
+
       <section className={card}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold">พฤติกรรมวันนี้</h2>
@@ -137,8 +143,11 @@ export default function Wellness({
 
       <section className={card}>
         <h2 className="text-lg font-bold">แนวโน้มน้ำหนัก <span className="text-sm font-normal text-ink-soft">30 วัน · กก.</span></h2>
-        <WeightChart today={today} entries={weights} />
+        <WellnessChart today={today} entries={weights.map(({ day, kilograms }) => ({ day, value: kilograms }))}
+          label="กราฟน้ำหนักย้อนหลัง 30 วัน หน่วยกิโลกรัม" unit="กก." />
       </section>
+
+      {waistLog}
 
       <section className={card}>
         <h2 className="text-lg font-bold">สัปดาห์นี้</h2>

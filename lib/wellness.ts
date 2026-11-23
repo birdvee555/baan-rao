@@ -38,3 +38,14 @@ export function showDay(day: string) {
 export type WeightEntry = { day: string; kilograms: number };
 export type WellnessHabit = { id: string; title: string };
 export type HabitCheck = { habit_id: string; day: string };
+
+export const foodMeals = [
+  { id: "breakfast", title: "เช้า" },
+  { id: "lunch", title: "กลางวัน" },
+  { id: "dinner", title: "เย็น" },
+  { id: "snack", title: "ของว่าง" },
+] as const;
+
+export type FoodMeal = (typeof foodMeals)[number]["id"];
+export type FoodEntry = { meal: FoodMeal; food: string };
+export type WaistEntry = { day: string; centimeters: number };
