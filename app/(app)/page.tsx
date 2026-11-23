@@ -178,6 +178,16 @@ export default async function HomePage() {
           <span className="text-base font-bold text-mint-700 opacity-70">→</span>
         </Link>
 
+        <Link href="/wellness"
+          className="group flex items-center gap-3 rounded-3xl border-2 border-mint-200/80 bg-white p-3.5 shadow-sm transition-all hover:border-mint-400 hover:shadow-md active:scale-[0.98]">
+          <div aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-mint-100 to-air-100 text-2xl">🌿</div>
+          <div className="flex-1">
+            <h3 className="text-base font-bold text-ink">ดูแลตัวเอง</h3>
+            <p className="text-xs font-medium text-ink-soft">บันทึกน้ำหนักและติดตามพฤติกรรม</p>
+          </div>
+          <span aria-hidden="true" className="text-base font-bold text-mint-700 opacity-70">→</span>
+        </Link>
+
         {/* เมนูแถว 3: สิ่งที่ต้องทำ และ ประวัติการสั่ง (2 คอลัมน์) */}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
           {/* การ์ดสิ่งที่ต้องทำ */}
