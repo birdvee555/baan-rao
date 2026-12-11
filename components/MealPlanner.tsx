@@ -84,7 +84,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   }
 
   function run(clearLocks: boolean) {
-    const missingMeal = meals.find((meal) => !dishes.some((dish) => canUseMeal(dish, meal)));
+    const missingMeal = meals.find((meal, m) => slots.some((day) => !day[m].manual) && !dishes.some((dish) => canUseMeal(dish, meal)));
     if (missingMeal) { setMsg(`ยังไม่มีเมนูสำหรับมื้อ ${missingMeal} กรุณาเพิ่มเมนูหรือเลือกช่วงเวลาให้เมนูก่อน`); return; }
     const res = generate(state, clearLocks);
     if (!res) { setMsg("จัดไม่ลงตัว ลองลดเงื่อนไข หรือเพิ่มเมนูครับ"); return; }
@@ -100,7 +100,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
       ns[d][m] = { ...ns[d][m], extraId: id, lock: true };
     } else {
       const previous = ns[d][m];
-      ns[d][m] = { id, lock: id ? lock : false, extraId: previous.id === id ? previous.extraId : null };
+      ns[d][m] = { id, lock: id ? lock : false, manual: previous.manual, extraId: previous.id === id ? previous.extraId : null };
     }
     setSlots(ns); setPick(null); persist(days, meals, ns);
   }
@@ -137,10 +137,28 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
           ) : (
             <div className="flex gap-2">
               <button type="button" disabled={busy} className={`${btnCls} flex-1`} onClick={() => run(false)}>🎲 สุ่มจัดเมนู</button>
-              <button type="button" disabled={busy} className={`${btnSec} flex-1`} onClick={() => { if (confirm("ล้างทั้งหมดรวมช่องที่ล็อก แล้วสุ่มใหม่?")) run(true); }}>สุ่มใหม่หมด</button>
+              <button type="button" disabled={busy} className={`${btnSec} flex-1`} onClick={() => { if (confirm("สุ่มมื้อที่เปิดสุ่มใหม่ รวมช่องที่ล็อกไว้?")) run(true); }}>สุ่มใหม่หมด</button>
             </div>
           )}
 
+          <div className="space-y-2 rounded-2xl border border-mint-200 bg-white p-3">
+            {meals.includes("เย็น") && (
+              <label className="flex min-h-11 items-center gap-3 text-sm font-bold text-ink">
+                <input type="checkbox" className="h-5 w-5 accent-mint-700" disabled={busy}
+                  checked={slots.some((day) => day[meals.indexOf("เย็น")].manual === false)}
+                  onChange={(e) => {
+                    const ns = slots.map((day) => day.map((slot, m) => meals[m] === "เย็น" ? { ...slot, manual: !e.target.checked } : slot));
+                    setSlots(ns); persist(days, meals, ns);
+                  }} />
+                สุ่มมื้อเย็นด้วย
+              </label>
+            )}
+            <button type="button" className={btnSec} disabled={busy} onClick={() => {
+              if (!confirm("ล้างเมนูในมื้อที่เปิดสุ่ม โดยเก็บช่องที่ล็อกและมื้อที่เลือกเองไว้?")) return;
+              const ns = slots.map((day) => day.map((slot) => slot.manual || slot.lock ? slot : { ...slot, id: null, extraId: null }));
+              setSlots(ns); persist(days, meals, ns);
+            }}>ล้างเมนูที่สุ่ม</button>
+          </div>
           <form className="grid gap-3 rounded-3xl border border-mint-100 bg-white p-3 sm:grid-cols-2"
             onSubmit={(e) => {
               e.preventDefault();
@@ -166,7 +184,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
             </div>
           )}
 
-          <p className="text-xs text-ink-soft">กดสุ่มจัดเมนูเพื่อเติมทุกมื้อรวมของว่าง ช่องที่ล็อกจะคงไว้ มื้อเช้าหมวดกับข้าวจะจัดให้ 2 อย่าง</p>
+          <p className="text-xs text-ink-soft">สุ่มเช้า กลางวัน และของว่าง มื้อเย็นเลือกเองได้ ช่องที่ล็อกจะคงไว้ มื้อเช้าหมวดกับข้าวจัดให้ 2 อย่าง</p>
           {slots.map((day, d) => (
             <div key={d} className="rounded-3xl border border-mint-100 bg-white p-3">
               <div className="mb-1 font-bold text-ink">{dayLabel(d)}</div>

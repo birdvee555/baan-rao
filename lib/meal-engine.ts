@@ -5,7 +5,7 @@ export const SNACK_MEAL = "ของว่าง 15.00";
 export type MealDish = { id: string; name: string; grp: string | null; meals: string[] };
 export type MealRuleKind = "repeat" | "gap" | "max" | "perday";
 export type MealRule = { id: string; kind: MealRuleKind; grp: string | null; n: number };
-export type MealSlot = { id: string | null; lock: boolean; extraId?: string | null };
+export type MealSlot = { id: string | null; lock: boolean; extraId?: string | null; manual?: boolean };
 export type MealState = {
   days: number;
   meals: string[];
@@ -40,11 +40,12 @@ export function normalizeSlots(s: Pick<MealState, "days" | "meals" | "dishes">, 
     Array.from({ length: s.meals.length }, (_, m) => {
       const o = src[d]?.[m];
       const dish = o?.id ? dishes.get(o.id) : undefined;
-      if (!dish || !canUseMeal(dish, s.meals[m])) return { id: null, lock: false };
+      const manual = s.meals[m] === "เย็น" ? o?.manual !== false : !!o?.manual;
+      if (!dish || !canUseMeal(dish, s.meals[m])) return { id: null, lock: false, manual };
       const extra = o?.extraId ? dishes.get(o.extraId) : undefined;
       const extraId = needsBreakfastPair(dish, s.meals[m]) && extra && extra.id !== dish.id &&
         extra.grp === "กับข้าว" && canUseMeal(extra, s.meals[m]) ? extra.id : null;
-      return { id: dish.id, lock: !!o.lock, extraId };
+      return { id: dish.id, lock: !!o.lock, extraId, manual };
     }),
   );
 }
@@ -106,10 +107,11 @@ function shuffle<T>(a: T[]): T[] {
 /** สุ่มจัดช่องที่ไม่ล็อก (clearLocks=true = ล้างล็อกด้วย) คืน null ถ้าจัดไม่ลงตัว */
 export function generate(s: MealState, clearLocks = false): MealSlot[][] | null {
   const slots = normalizeSlots(s, s.slots).map((day) => day.map((slot) =>
-    !clearLocks && slot.lock ? { ...slot } : { id: null, lock: false, extraId: null }));
+    slot.manual || (!clearLocks && slot.lock) ? { ...slot } : { id: null, lock: false, extraId: null, manual: false }));
   const st: MealState = { ...s, slots };
   const todo: Array<[number, number]> = [];
   slots.forEach((day, d) => day.forEach((slot, m) => {
+    if (slot.manual) return;
     if (!slot.lock || (needsBreakfastPair(s.dishes.find((dish) => dish.id === slot.id), s.meals[m]) && !slot.extraId)) {
       todo.push([d, m]);
     }
@@ -122,7 +124,7 @@ export function generate(s: MealState, clearLocks = false): MealSlot[][] | null 
     const candidates = original.lock ? s.dishes.filter((dish) => dish.id === original.id) : shuffle([...s.dishes]);
     for (const dish of candidates) {
       if (++steps > 30000) return false;
-      slots[d][m] = { id: null, lock: original.lock, extraId: null };
+      slots[d][m] = { id: null, lock: original.lock, extraId: null, manual: original.manual };
       if (conflict(st, dish.id, d, m)) continue;
       slots[d][m].id = dish.id;
       if (needsBreakfastPair(dish, s.meals[m])) {
