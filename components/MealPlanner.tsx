@@ -58,6 +58,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const [tab, setTab] = useState<"plan" | "dishes" | "rules">("plan");
   const [msg, setMsg] = useState("");
   const [dishMeal, setDishMeal] = useState("");
+  const [dishGroup, setDishGroup] = useState("");
   const [pick, setPick] = useState<{ d: number; m: number; extra?: boolean } | null>(null);
   const [editing, setEditing] = useState<MealDish | "new" | null>(null);
   const [busy, start] = useTransition();
@@ -66,7 +67,10 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
 
   const groups = useMemo(() => [...new Set(["ขนม/ของว่าง", ...dishes.map((d) => d.grp).filter((g): g is string => !!g)])], [dishes]);
   const mealOptions = [...new Set([...meals, ...dishes.flatMap((dish) => dish.meals)])];
-  const visibleDishes = dishes.filter((dish) => !dishMeal || canUseMeal(dish, dishMeal));
+  const dishGroups = [...new Set(dishes.map((dish) => dish.grp || "ไม่มีหมวด"))];
+  const visibleDishes = dishes.filter((dish) =>
+    (!dishMeal || canUseMeal(dish, dishMeal)) &&
+    (!dishGroup || (dish.grp || "ไม่มีหมวด") === dishGroup));
   const state: MealState = { days, meals, slots, dishes, rules };
   const dishOf = (id: string | null) => (id ? dishes.find((d) => d.id === id) : undefined);
 
@@ -197,7 +201,22 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
                     className="flex min-h-16 w-full items-center gap-2 border-t border-mint-100 py-2.5 text-left first:border-t-0">
                     <span className={`w-20 shrink-0 break-words rounded-xl border px-2 py-1.5 text-center text-xs font-bold ${mealColor(meals[m])}`}>{meals[m]}</span>
                     <span className="min-w-0 flex-1 break-words font-semibold text-ink">
-                      {x ? <>{x.name}{partner ? <span className="block">＋ {partner.name}</span> : needsBreakfastPair(x, meals[m]) ? <small className="block text-rose-ink">เลือกกับข้าวอีก 1 อย่าง</small> : null}{x.grp ? <small className="block text-xs font-normal text-ink-soft">{x.grp}</small> : null}</> : <span className="font-normal text-ink-soft">แตะเพื่อเลือก</span>}
+                      {x ? (
+                        <span className="block space-y-2">
+                          {[x, ...(partner ? [partner] : [])].map((dish) => (
+                            <span key={dish.id} className="flex items-start gap-2">
+                              {partner ? <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" /> : null}
+                              <span className="min-w-0">
+                                <span className="block text-[15px] font-semibold leading-6 text-ink">{dish.name}</span>
+                                {dish.grp ? <span className="block text-xs font-normal leading-5 text-ink-soft">{dish.grp}</span> : null}
+                              </span>
+                            </span>
+                          ))}
+                          {!partner && needsBreakfastPair(x, meals[m]) ? (
+                            <span className="block text-xs font-normal text-rose-ink">เลือกกับข้าวอีก 1 อย่าง</span>
+                          ) : null}
+                        </span>
+                      ) : <span className="font-normal text-ink-soft">แตะเพื่อเลือก</span>}
                     </span>
                     {s.lock ? <span>🔒</span> : null}
                   </button>
@@ -222,6 +241,16 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
               </button>
             ))}
           </div>
+          <div className="flex flex-wrap items-center gap-2" aria-label="กรองตามหมวดอาหาร">
+            <span className="text-xs font-semibold text-ink-soft">หมวดอาหาร</span>
+            {["", ...dishGroups].map((group) => (
+              <button key={group} type="button" aria-pressed={dishGroup === group}
+                onClick={() => setDishGroup(group)}
+                className={"min-h-11 rounded-2xl border px-3 py-2 text-sm font-bold " + (dishGroup === group ? "border-mint-700 bg-mint-700 text-white" : "border-mint-200 bg-white text-ink")}>
+                {group || "ทุกหมวด"}
+              </button>
+            ))}
+          </div>
           <div className="rounded-3xl border border-mint-100 bg-white px-3">
             {visibleDishes.map((x) => (
               <button key={x.id} type="button" onClick={() => setEditing(x)} className="flex min-h-16 w-full items-center justify-between border-t border-mint-100 py-3 text-left first:border-t-0">
@@ -235,7 +264,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
                 <span className="text-ink-soft">›</span>
               </button>
             ))}
-            {visibleDishes.length === 0 ? <p className="py-4 text-center text-sm text-ink-soft">ยังไม่มีเมนู</p> : null}
+            {visibleDishes.length === 0 ? <p className="py-4 text-center text-sm text-ink-soft">ไม่พบเมนูในช่วงเวลาและหมวดที่เลือก</p> : null}
           </div>
         </>
       )}
