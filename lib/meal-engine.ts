@@ -30,7 +30,14 @@ export function canUseMeal(dish: MealDish, meal: string): boolean {
 }
 
 export function needsBreakfastPair(dish: MealDish | undefined, meal: string): boolean {
-  return meal === "เช้า" && dish?.grp === "กับข้าว";
+  return meal === "เช้า" && !!dish && ["กับข้าว", "ต้มจืด"].includes(dish.grp ?? "");
+}
+
+export function canPairBreakfast(first: MealDish | undefined, second: MealDish | undefined): boolean {
+  return !!first && !!second && first.id !== second.id &&
+    needsBreakfastPair(first, "เช้า") && needsBreakfastPair(second, "เช้า") &&
+    canUseMeal(first, "เช้า") && canUseMeal(second, "เช้า") &&
+    !(first.grp === "ต้มจืด" && second.grp === "ต้มจืด");
 }
 
 export function normalizeSlots(s: Pick<MealState, "days" | "meals" | "dishes">, raw: unknown): MealSlot[][] {
@@ -43,8 +50,7 @@ export function normalizeSlots(s: Pick<MealState, "days" | "meals" | "dishes">, 
       const manual = s.meals[m] === "เย็น" ? o?.manual !== false : !!o?.manual;
       if (!dish || !canUseMeal(dish, s.meals[m])) return { id: null, lock: false, manual };
       const extra = o?.extraId ? dishes.get(o.extraId) : undefined;
-      const extraId = needsBreakfastPair(dish, s.meals[m]) && extra && extra.id !== dish.id &&
-        extra.grp === "กับข้าว" && canUseMeal(extra, s.meals[m]) ? extra.id : null;
+      const extraId = needsBreakfastPair(dish, s.meals[m]) && canPairBreakfast(dish, extra) ? extra!.id : null;
       return { id: dish.id, lock: !!o.lock, extraId, manual };
     }),
   );
@@ -130,7 +136,7 @@ export function generate(s: MealState, clearLocks = false): MealSlot[][] | null 
       if (needsBreakfastPair(dish, s.meals[m])) {
         for (const partner of shuffle([...s.dishes])) {
           if (++steps > 30000) return false;
-          if (partner.id === dish.id || partner.grp !== "กับข้าว" || conflict(st, partner.id, d, m, true)) continue;
+          if (!canPairBreakfast(dish, partner) || conflict(st, partner.id, d, m, true)) continue;
           slots[d][m].extraId = partner.id;
           if (bt(i + 1)) return true;
           slots[d][m].extraId = null;

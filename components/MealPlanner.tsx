@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import Sheet from "@/components/Sheet";
 import {
-  conflict, generate, normalizeSlots, ruleText, SNACK_MEAL, canUseMeal, needsBreakfastPair,
+  conflict, generate, normalizeSlots, ruleText, SNACK_MEAL, canUseMeal, needsBreakfastPair, canPairBreakfast,
   type MealDish, type MealRule, type MealRuleKind, type MealState,
 } from "@/lib/meal-engine";
 import {
@@ -96,13 +96,14 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
     const ns = slots.map((row) => row.map((s) => ({ ...s })));
     if (extra) {
       const dish = dishOf(id);
-      if (!dish || dish.grp !== "กับข้าว" || id === ns[d][m].id) return;
+      if (!canPairBreakfast(dishOf(ns[d][m].id), dish)) return;
       ns[d][m] = { ...ns[d][m], extraId: id, lock: true };
     } else {
       const previous = ns[d][m];
       ns[d][m] = { id, lock: id ? lock : false, manual: previous.manual, extraId: previous.id === id ? previous.extraId : null };
     }
-    setSlots(ns); setPick(null); persist(days, meals, ns);
+    const normalized = normalizeSlots({ days, meals, dishes }, ns);
+    setSlots(normalized); setPick(null); persist(days, meals, normalized);
   }
 
   return (
@@ -184,7 +185,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
             </div>
           )}
 
-          <p className="text-xs text-ink-soft">สุ่มเช้า กลางวัน และของว่าง มื้อเย็นเลือกเองได้ ช่องที่ล็อกจะคงไว้ มื้อเช้าหมวดกับข้าวจัดให้ 2 อย่าง</p>
+          <p className="text-xs text-ink-soft">สุ่มเช้า กลางวัน และของว่าง มื้อเย็นเลือกเองได้ ช่องที่ล็อกจะคงไว้ มื้อเช้ากับข้าวจัดให้ 2 อย่าง ต้มจืดได้ไม่เกิน 1 อย่าง</p>
           {slots.map((day, d) => (
             <div key={d} className="rounded-3xl border border-mint-100 bg-white p-3">
               <div className="mb-1 font-bold text-ink">{dayLabel(d)}</div>
@@ -264,7 +265,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
           </div>
           <div className="rounded-3xl bg-white px-3">
             {dishes
-              .filter((dish) => canUseMeal(dish, meals[pick.m]) && (!pick.extra || (dish.grp === "กับข้าว" && dish.id !== slots[pick.d][pick.m].id)))
+              .filter((dish) => canUseMeal(dish, meals[pick.m]) && (!pick.extra || canPairBreakfast(dishOf(slots[pick.d][pick.m].id), dish)))
               .map((x) => ({ x, bad: conflict(state, x.id, pick.d, pick.m, pick.extra) }))
               .sort((a, b) => Number(!!a.bad) - Number(!!b.bad))
               .map(({ x, bad }) => (
