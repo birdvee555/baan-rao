@@ -1,3 +1,5 @@
+export const SNACK_MEAL = "ของว่าง 15.00";
+
 /** ตัวจัดเมนู (ฟังก์ชันล้วน ไม่แตะ DB) — เช็กเงื่อนไขและสุ่มจัดแผน */
 
 export type MealDish = { id: string; name: string; grp: string | null; meals: string[] };
@@ -38,6 +40,10 @@ export function conflict(s: MealState, id: string, d: number, m: number): string
   const dish = s.dishes.find((x) => x.id === id);
   if (!dish) return "ไม่พบเมนู";
   if (dish.meals.length && !dish.meals.includes(s.meals[m])) return "ไม่ตรงมื้อ";
+  if (s.meals[m] === SNACK_MEAL && !dish.meals.includes(SNACK_MEAL) &&
+      !["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")) {
+    return "เลือกขนมหรือของว่างสำหรับมื้อนี้";
+  }
   const gid = (sid: string | null) => (sid ? s.dishes.find((x) => x.id === sid)?.grp ?? null : null);
 
   for (const r of s.rules) {

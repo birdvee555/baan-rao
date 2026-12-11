@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import Sheet from "@/components/Sheet";
 import {
-  conflict, generate, normalizeSlots, ruleText,
+  conflict, generate, normalizeSlots, ruleText, SNACK_MEAL,
   type MealDish, type MealRule, type MealRuleKind, type MealState,
 } from "@/lib/meal-engine";
 import {
@@ -48,7 +48,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const [draftDays, setDraftDays] = useState(String(initialPlan.days));
   const [draftMeals, setDraftMeals] = useState(initialPlan.meals.join(", "));
 
-  const groups = useMemo(() => [...new Set(dishes.map((d) => d.grp).filter((g): g is string => !!g))], [dishes]);
+  const groups = useMemo(() => [...new Set(["ขนม/ของว่าง", ...dishes.map((d) => d.grp).filter((g): g is string => !!g)])], [dishes]);
   const state: MealState = { days, meals, slots, dishes, rules };
   const dishOf = (id: string | null) => (id ? dishes.find((d) => d.id === id) : undefined);
 
@@ -130,6 +130,13 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
             </label>
             <button type="submit" disabled={busy} className={btnCls + " sm:col-span-2"}>บันทึกการตั้งค่าแผน</button>
           </form>
+
+          {meals.includes(SNACK_MEAL) && !dishes.some((dish) => dish.meals.includes(SNACK_MEAL) || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")) && (
+            <div className="rounded-2xl bg-air-100 p-3 text-sm text-ink">
+              <p>เพิ่มเมนูขนมหรือของว่างสำหรับเวลา 15.00 ก่อนสุ่มจัดเมนู โดยเลือกหมวด “ขนม/ของว่าง” และมื้อ “ของว่าง 15.00”</p>
+              <button type="button" className={btnSec + " mt-2"} onClick={() => setEditing("new")}>เพิ่มขนม / ของว่าง</button>
+            </div>
+          )}
 
           {slots.map((day, d) => (
             <div key={d} className="rounded-3xl border border-mint-100 bg-white p-3">
