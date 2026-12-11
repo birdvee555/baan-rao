@@ -28,6 +28,21 @@ const inputCls = "w-full min-w-0 rounded-2xl border border-mint-200 bg-white px-
 const btnCls = "min-h-11 rounded-2xl bg-mint-700 px-4 py-2.5 text-sm font-bold text-white active:scale-95 disabled:opacity-50";
 const btnSec = "min-h-11 rounded-2xl bg-mint-100 px-4 py-2.5 text-sm font-bold text-mint-700 active:scale-95";
 
+
+function mealColor(meal: string) {
+  switch (meal) {
+    case "เช้า": return "border-amber-300 bg-amber-100 text-amber-900";
+    case "กลางวัน": return "border-sky-300 bg-sky-100 text-sky-900";
+    case "เย็น": return "border-violet-300 bg-violet-100 text-violet-900";
+    case SNACK_MEAL: return "border-rose-300 bg-rose-100 text-rose-900";
+    default: return "border-mint-200 bg-mint-100 text-mint-700";
+  }
+}
+
+function mealButton(meal: string, selected: boolean) {
+  return `min-h-11 max-w-full rounded-2xl border px-3 py-2 text-sm font-bold break-words ${mealColor(meal)} ${selected ? "ring-2 ring-ink ring-offset-2" : "border-dashed"}`;
+}
+
 function dayLabel(d: number) {
   const t = new Date();
   t.setDate(t.getDate() + d);
@@ -42,6 +57,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const [slots, setSlots] = useState(() => normalizeSlots({ days: initialPlan.days, meals: initialPlan.meals, dishes: initialDishes }, initialPlan.slots));
   const [tab, setTab] = useState<"plan" | "dishes" | "rules">("plan");
   const [msg, setMsg] = useState("");
+  const [dishMeal, setDishMeal] = useState("");
   const [pick, setPick] = useState<{ d: number; m: number } | null>(null);
   const [editing, setEditing] = useState<MealDish | "new" | null>(null);
   const [busy, start] = useTransition();
@@ -49,6 +65,11 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const [draftMeals, setDraftMeals] = useState(initialPlan.meals.join(", "));
 
   const groups = useMemo(() => [...new Set(["ขนม/ของว่าง", ...dishes.map((d) => d.grp).filter((g): g is string => !!g)])], [dishes]);
+  const mealOptions = [...new Set([...meals, ...dishes.flatMap((dish) => dish.meals)])];
+  const visibleDishes = dishes.filter((dish) => !dishMeal || (
+    dish.meals.length ? dish.meals.includes(dishMeal) :
+    dishMeal !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")
+  ));
   const state: MealState = { days, meals, slots, dishes, rules };
   const dishOf = (id: string | null) => (id ? dishes.find((d) => d.id === id) : undefined);
 
@@ -146,7 +167,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
                 return (
                   <button key={m} type="button" disabled={busy} onClick={() => setPick({ d, m })}
                     className="flex min-h-16 w-full items-center gap-2 border-t border-mint-100 py-2.5 text-left first:border-t-0">
-                    <span className="w-16 shrink-0 break-words text-sm text-ink-soft">{meals[m]}</span>
+                    <span className={`w-20 shrink-0 break-words rounded-xl border px-2 py-1.5 text-center text-xs font-bold ${mealColor(meals[m])}`}>{meals[m]}</span>
                     <span className="min-w-0 flex-1 break-words font-semibold text-ink">
                       {x ? <>{x.name}{x.grp ? <small className="block text-xs font-normal text-ink-soft">{x.grp}</small> : null}</> : <span className="font-normal text-ink-soft">แตะเพื่อเลือก</span>}
                     </span>
@@ -164,20 +185,29 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
       {tab === "dishes" && (
         <>
           <button type="button" className={btnCls} onClick={() => setEditing("new")}>＋ เพิ่มเมนู</button>
+          <div className="flex flex-wrap gap-2" aria-label="กรองเมนูตามมื้อ">
+            {["", ...mealOptions].map((meal) => (
+              <button key={meal} type="button" aria-pressed={dishMeal === meal}
+                onClick={() => setDishMeal(meal)}
+                className={mealButton(meal, dishMeal === meal)}>
+                {meal === SNACK_MEAL ? "ขนม / ของว่าง" : meal || "ทั้งหมด"}
+              </button>
+            ))}
+          </div>
           <div className="rounded-3xl border border-mint-100 bg-white px-3">
-            {dishes.map((x) => (
+            {visibleDishes.map((x) => (
               <button key={x.id} type="button" onClick={() => setEditing(x)} className="flex min-h-16 w-full items-center justify-between border-t border-mint-100 py-3 text-left first:border-t-0">
                 <span>
                   <span className="font-semibold text-ink">{x.name}</span>
                   <span className="mt-0.5 flex flex-wrap gap-1">
                     <span className="rounded-full bg-mint-100 px-2 py-0.5 text-xs font-bold text-mint-700">{x.grp || "ไม่มีหมวด"}</span>
-                    {x.meals.map((m) => <span key={m} className="rounded-full border border-mint-200 px-2 py-0.5 text-xs text-ink-soft">{m}</span>)}
+                    {(x.meals.length ? x.meals : meals.filter((m) => m !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(x.grp ?? ""))).map((m) => <span key={m} className={`rounded-full border px-2.5 py-1 text-xs font-bold ${mealColor(m)}`}>{m === SNACK_MEAL ? "ขนม / ของว่าง" : m}</span>)}
                   </span>
                 </span>
                 <span className="text-ink-soft">›</span>
               </button>
             ))}
-            {dishes.length === 0 ? <p className="py-4 text-center text-sm text-ink-soft">ยังไม่มีเมนู</p> : null}
+            {visibleDishes.length === 0 ? <p className="py-4 text-center text-sm text-ink-soft">ยังไม่มีเมนู</p> : null}
           </div>
         </>
       )}
@@ -218,7 +248,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
       {editing && (
         <DishSheet
           dish={editing === "new" ? null : editing}
-          meals={meals} groups={groups}
+          meals={mealOptions} groups={groups}
           onClose={() => setEditing(null)}
           onSaved={(dish) => {
             setDishes((p) => (p.some((x) => x.id === dish.id) ? p.map((x) => (x.id === dish.id ? dish : x)) : [...p, dish]));
@@ -257,11 +287,11 @@ function DishSheet({ dish, meals, groups, onClose, onSaved, onDeleted, onError }
         <input className={`${inputCls} mt-1`} list="meal-groups" value={grp} onChange={(e) => setGrp(e.target.value)} />
         <datalist id="meal-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
       </label>
-      <p className="mt-3 text-xs text-ink-soft">ใช้ได้เฉพาะมื้อ (ไม่เลือก = ทุกมื้อ)</p>
+      <p className="mt-3 text-xs text-ink-soft">มื้ออาหาร / ขนม (เลือกได้หลายหมวด ไม่เลือก = ทุกมื้อหลัก)</p>
       <div className="mt-1 flex flex-wrap gap-2">
         {meals.map((m) => (
-          <button key={m} type="button" onClick={() => toggle(m)}
-            className={`min-h-11 max-w-full break-words rounded-full border px-3 py-1.5 text-sm font-bold ${only.includes(m) ? "border-mint-700 bg-mint-700 text-white" : "border-mint-200 bg-white text-ink-soft"}`}>{m}</button>
+          <button key={m} type="button" aria-pressed={only.includes(m)} onClick={() => toggle(m)}
+            className={mealButton(m, only.includes(m))}>{m === SNACK_MEAL ? "ขนม / ของว่าง 15.00" : m}</button>
         ))}
       </div>
       <div className="mt-4 flex gap-2">
