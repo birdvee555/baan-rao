@@ -207,7 +207,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
                             <span key={dish.id} className="flex items-start gap-2">
                               {partner ? <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" /> : null}
                               <span className="min-w-0">
-                                <span className="block text-[15px] font-semibold leading-6 text-ink">{dish.name}</span>
+                                <span className="block text-[15px] font-semibold leading-6 text-ink">{dish.name}{dish.homemade ? <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">✓ ทำเอง</span> : null}</span>
                                 {dish.grp ? <span className="block text-xs font-normal leading-5 text-ink-soft">{dish.grp}</span> : null}
                               </span>
                             </span>
@@ -256,6 +256,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
               <button key={x.id} type="button" onClick={() => setEditing(x)} className="flex min-h-16 w-full items-center justify-between border-t border-mint-100 py-3 text-left first:border-t-0">
                 <span>
                   <span className="font-semibold text-ink">{x.name}</span>
+                  {x.homemade ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">✓ ทำเอง</span> : null}
                   <span className="mt-0.5 flex flex-wrap gap-1">
                     <span className="rounded-full bg-mint-100 px-2 py-0.5 text-xs font-bold text-mint-700">{x.grp || "ไม่มีหมวด"}</span>
                     {(x.meals.length ? x.meals : meals.filter((m) => m !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(x.grp ?? ""))).map((m) => <span key={m} className={`rounded-full border px-2.5 py-1 text-xs font-bold ${mealColor(m)}`}>{m === SNACK_MEAL ? "ของว่าง" : m}</span>)}
@@ -344,6 +345,7 @@ function DishSheet({ dish, meals, groups, onClose, onSaved, onDeleted, onError }
   const [name, setName] = useState(dish?.name ?? "");
   const [grp, setGrp] = useState(dish?.grp ?? "");
   const [only, setOnly] = useState<string[]>(dish?.meals ?? []);
+  const [homemade, setHomemade] = useState(dish?.homemade ?? false);
   const [busy, start] = useTransition();
   const toggle = (m: string) => setOnly((p) => (p.includes(m) ? p.filter((x) => x !== m) : [...p, m]));
 
@@ -363,9 +365,13 @@ function DishSheet({ dish, meals, groups, onClose, onSaved, onDeleted, onError }
             className={mealButton(m, only.includes(m))}>{m === SNACK_MEAL ? "ของว่าง" : m}</button>
         ))}
       </div>
+      <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 rounded-2xl border border-mint-200 bg-mint-50 px-3 py-2 text-sm font-bold text-ink">
+        <input type="checkbox" checked={homemade} disabled={busy} onChange={(e) => setHomemade(e.target.checked)} className="h-5 w-5 accent-mint-700" />
+        ทำเอง
+      </label>
       <div className="mt-4 flex gap-2">
         <button type="button" disabled={busy || !name.trim()} className={`${btnCls} flex-1`} onClick={() => start(async () => {
-          const r = await saveMealDish({ id: dish?.id, name, grp, meals: only });
+          const r = await saveMealDish({ id: dish?.id, name, grp, meals: only, homemade });
           if (r.ok) onSaved(r.dish); else onError(r.error);
         })}>บันทึก</button>
         {dish ? (

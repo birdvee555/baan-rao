@@ -8,7 +8,7 @@ export const getMealData = cache(async (familyId: string) => {
   const empty = { dishes: [] as MealDish[], rules: [] as MealRule[], plan: { days: 7, meals: ["เช้า", "กลางวัน", SNACK_MEAL, "เย็น"], slots: [] } as MealPlanRow };
   try {
     const [d, r, p] = await Promise.all([
-      db().from("meal_dishes").select("id,name,grp,meals").eq("family_id", familyId).order("created_at"),
+      db().from("meal_dishes").select("id,name,grp,meals,homemade").eq("family_id", familyId).order("created_at"),
       db().from("meal_rules").select("id,kind,grp,n").eq("family_id", familyId).order("created_at"),
       db().from("meal_plans").select("days,meals,slots").eq("family_id", familyId).maybeSingle(),
     ]);

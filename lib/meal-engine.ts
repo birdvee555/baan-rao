@@ -2,7 +2,7 @@ export const SNACK_MEAL = "ของว่าง 15.00";
 
 /** ตัวจัดเมนู (ฟังก์ชันล้วน ไม่แตะ DB) — เช็กเงื่อนไขและสุ่มจัดแผน */
 
-export type MealDish = { id: string; name: string; grp: string | null; meals: string[] };
+export type MealDish = { id: string; name: string; grp: string | null; meals: string[]; homemade?: boolean };
 export type MealRuleKind = "repeat" | "gap" | "max" | "perday";
 export type MealRule = { id: string; kind: MealRuleKind; grp: string | null; n: number };
 export type MealSlot = { id: string | null; lock: boolean; extraId?: string | null; manual?: boolean };

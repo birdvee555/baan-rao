@@ -29,25 +29,26 @@ export async function seedMealDishes(): Promise<{ ok: true; dishes: MealDish[] }
   const { data, error } = await db()
     .from("meal_dishes")
     .insert(SEED.map(([name, grp, meals]) => ({ family_id: family.id, name, grp, meals })))
-    .select("id,name,grp,meals");
+    .select("id,name,grp,meals,homemade");
   if (error || !data) return { ok: false, error: "ใส่เมนูตัวอย่างไม่สำเร็จ" };
   await changed(family.realtime_key);
   return { ok: true, dishes: data as MealDish[] };
 }
 
-export async function saveMealDish(input: { id?: string; name: string; grp?: string | null; meals?: string[] }): Promise<{ ok: true; dish: MealDish } | Fail> {
+export async function saveMealDish(input: { id?: string; name: string; grp?: string | null; meals?: string[]; homemade?: boolean }): Promise<{ ok: true; dish: MealDish } | Fail> {
   const { family } = await requireMember();
   const name = String(input.name ?? "").trim().slice(0, 100);
   if (!name) return { ok: false, error: "กรุณาใส่ชื่อเมนู" };
   const row = {
     name,
+    homemade: input.homemade === true,
     grp: input.grp ? String(input.grp).trim().slice(0, 50) || null : null,
     meals: (input.meals ?? []).map((m) => String(m).slice(0, 30)).slice(0, 10),
   };
   const q = input.id
     ? db().from("meal_dishes").update(row).eq("id", input.id).eq("family_id", family.id)
     : db().from("meal_dishes").insert({ ...row, family_id: family.id });
-  const { data, error } = await q.select("id,name,grp,meals").single();
+  const { data, error } = await q.select("id,name,grp,meals,homemade").single();
   if (error || !data) return { ok: false, error: "บันทึกเมนูไม่สำเร็จ" };
   await changed(family.realtime_key);
   return { ok: true, dish: data as MealDish };
@@ -91,7 +92,7 @@ export async function saveMealPlan(input: { days: number; meals: string[]; slots
   const meals = (input.meals ?? []).map((m) => String(m).trim().slice(0, 30)).filter(Boolean).slice(0, 6);
   if (!meals.length) return { ok: false, error: "ต้องมีอย่างน้อย 1 มื้อ" };
   const { data: dishes, error: dishesError } = await db().from("meal_dishes")
-    .select("id,name,grp,meals").eq("family_id", family.id);
+    .select("id,name,grp,meals,homemade").eq("family_id", family.id);
   if (dishesError) return { ok: false, error: "ตรวจสอบเมนูไม่สำเร็จ กรุณาลองใหม่" };
   const slots = normalizeSlots({ days, meals, dishes: (dishes ?? []) as MealDish[] }, input.slots);
   const { error } = await db()
