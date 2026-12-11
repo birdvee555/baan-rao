@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import Sheet from "@/components/Sheet";
 import {
-  conflict, generate, normalizeSlots, ruleText, SNACK_MEAL,
+  conflict, generate, normalizeSlots, ruleText, SNACK_MEAL, canUseMeal, needsBreakfastPair,
   type MealDish, type MealRule, type MealRuleKind, type MealState,
 } from "@/lib/meal-engine";
 import {
@@ -58,7 +58,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const [tab, setTab] = useState<"plan" | "dishes" | "rules">("plan");
   const [msg, setMsg] = useState("");
   const [dishMeal, setDishMeal] = useState("");
-  const [pick, setPick] = useState<{ d: number; m: number } | null>(null);
+  const [pick, setPick] = useState<{ d: number; m: number; extra?: boolean } | null>(null);
   const [editing, setEditing] = useState<MealDish | "new" | null>(null);
   const [busy, start] = useTransition();
   const [draftDays, setDraftDays] = useState(String(initialPlan.days));
@@ -66,10 +66,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
 
   const groups = useMemo(() => [...new Set(["ขนม/ของว่าง", ...dishes.map((d) => d.grp).filter((g): g is string => !!g)])], [dishes]);
   const mealOptions = [...new Set([...meals, ...dishes.flatMap((dish) => dish.meals)])];
-  const visibleDishes = dishes.filter((dish) => !dishMeal || (
-    dish.meals.length ? dish.meals.includes(dishMeal) :
-    dishMeal !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")
-  ));
+  const visibleDishes = dishes.filter((dish) => !dishMeal || canUseMeal(dish, dishMeal));
   const state: MealState = { days, meals, slots, dishes, rules };
   const dishOf = (id: string | null) => (id ? dishes.find((d) => d.id === id) : undefined);
 
@@ -87,14 +84,24 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   }
 
   function run(clearLocks: boolean) {
+    const missingMeal = meals.find((meal) => !dishes.some((dish) => canUseMeal(dish, meal)));
+    if (missingMeal) { setMsg(`ยังไม่มีเมนูสำหรับมื้อ ${missingMeal} กรุณาเพิ่มเมนูหรือเลือกช่วงเวลาให้เมนูก่อน`); return; }
     const res = generate(state, clearLocks);
     if (!res) { setMsg("จัดไม่ลงตัว ลองลดเงื่อนไข หรือเพิ่มเมนูครับ"); return; }
     setMsg(""); setSlots(res); persist(days, meals, res);
   }
 
-  function setSlot(d: number, m: number, id: string | null, lock: boolean) {
+  function setSlot(d: number, m: number, id: string | null, lock: boolean, extra = false) {
+    if (id && !dishes.some((dish) => dish.id === id && canUseMeal(dish, meals[m]))) return;
     const ns = slots.map((row) => row.map((s) => ({ ...s })));
-    ns[d][m] = { id, lock: id ? lock : false };
+    if (extra) {
+      const dish = dishOf(id);
+      if (!dish || dish.grp !== "กับข้าว" || id === ns[d][m].id) return;
+      ns[d][m] = { ...ns[d][m], extraId: id, lock: true };
+    } else {
+      const previous = ns[d][m];
+      ns[d][m] = { id, lock: id ? lock : false, extraId: previous.id === id ? previous.extraId : null };
+    }
     setSlots(ns); setPick(null); persist(days, meals, ns);
   }
 
@@ -155,21 +162,23 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
           {meals.includes(SNACK_MEAL) && !dishes.some((dish) => dish.meals.includes(SNACK_MEAL) || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")) && (
             <div className="rounded-2xl bg-air-100 p-3 text-sm text-ink">
               <p>เพิ่มเมนูขนมหรือของว่างสำหรับเวลา 15.00 ก่อนสุ่มจัดเมนู โดยเลือกหมวด “ขนม/ของว่าง” และมื้อ “ของว่าง 15.00”</p>
-              <button type="button" className={btnSec + " mt-2"} onClick={() => setEditing("new")}>เพิ่มขนม / ของว่าง</button>
+              <button type="button" className={btnSec + " mt-2"} onClick={() => setEditing("new")}>เพิ่มของว่าง</button>
             </div>
           )}
 
+          <p className="text-xs text-ink-soft">กดสุ่มจัดเมนูเพื่อเติมทุกมื้อรวมของว่าง ช่องที่ล็อกจะคงไว้ มื้อเช้าหมวดกับข้าวจะจัดให้ 2 อย่าง</p>
           {slots.map((day, d) => (
             <div key={d} className="rounded-3xl border border-mint-100 bg-white p-3">
               <div className="mb-1 font-bold text-ink">{dayLabel(d)}</div>
               {day.map((s, m) => {
                 const x = dishOf(s.id);
+                const partner = dishOf(s.extraId ?? null);
                 return (
                   <button key={m} type="button" disabled={busy} onClick={() => setPick({ d, m })}
                     className="flex min-h-16 w-full items-center gap-2 border-t border-mint-100 py-2.5 text-left first:border-t-0">
                     <span className={`w-20 shrink-0 break-words rounded-xl border px-2 py-1.5 text-center text-xs font-bold ${mealColor(meals[m])}`}>{meals[m]}</span>
                     <span className="min-w-0 flex-1 break-words font-semibold text-ink">
-                      {x ? <>{x.name}{x.grp ? <small className="block text-xs font-normal text-ink-soft">{x.grp}</small> : null}</> : <span className="font-normal text-ink-soft">แตะเพื่อเลือก</span>}
+                      {x ? <>{x.name}{partner ? <span className="block">＋ {partner.name}</span> : needsBreakfastPair(x, meals[m]) ? <small className="block text-rose-ink">เลือกกับข้าวอีก 1 อย่าง</small> : null}{x.grp ? <small className="block text-xs font-normal text-ink-soft">{x.grp}</small> : null}</> : <span className="font-normal text-ink-soft">แตะเพื่อเลือก</span>}
                     </span>
                     {s.lock ? <span>🔒</span> : null}
                   </button>
@@ -190,7 +199,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
               <button key={meal} type="button" aria-pressed={dishMeal === meal}
                 onClick={() => setDishMeal(meal)}
                 className={mealButton(meal, dishMeal === meal)}>
-                {meal === SNACK_MEAL ? "ขนม / ของว่าง" : meal || "ทั้งหมด"}
+                {meal === SNACK_MEAL ? "ของว่าง" : meal || "ทั้งหมด"}
               </button>
             ))}
           </div>
@@ -201,7 +210,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
                   <span className="font-semibold text-ink">{x.name}</span>
                   <span className="mt-0.5 flex flex-wrap gap-1">
                     <span className="rounded-full bg-mint-100 px-2 py-0.5 text-xs font-bold text-mint-700">{x.grp || "ไม่มีหมวด"}</span>
-                    {(x.meals.length ? x.meals : meals.filter((m) => m !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(x.grp ?? ""))).map((m) => <span key={m} className={`rounded-full border px-2.5 py-1 text-xs font-bold ${mealColor(m)}`}>{m === SNACK_MEAL ? "ขนม / ของว่าง" : m}</span>)}
+                    {(x.meals.length ? x.meals : meals.filter((m) => m !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(x.grp ?? ""))).map((m) => <span key={m} className={`rounded-full border px-2.5 py-1 text-xs font-bold ${mealColor(m)}`}>{m === SNACK_MEAL ? "ของว่าง" : m}</span>)}
                   </span>
                 </span>
                 <span className="text-ink-soft">›</span>
@@ -221,6 +230,12 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
 
       {pick && (
         <Sheet title={`${dayLabel(pick.d)} · ${meals[pick.m]}`} onClose={() => setPick(null)}>
+          {needsBreakfastPair(dishOf(slots[pick.d][pick.m].id), meals[pick.m]) && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              <button type="button" aria-pressed={!pick.extra} className={btnSec} onClick={() => setPick({ ...pick, extra: false })}>กับข้าวอย่างที่ 1</button>
+              <button type="button" aria-pressed={!!pick.extra} className={btnSec} onClick={() => setPick({ ...pick, extra: true })}>กับข้าวอย่างที่ 2</button>
+            </div>
+          )}
           <div className="mb-2 flex flex-wrap gap-2">
             {slots[pick.d][pick.m].id ? (
               <button type="button" className={btnSec} onClick={() => setSlot(pick.d, pick.m, slots[pick.d][pick.m].id, !slots[pick.d][pick.m].lock)}>
@@ -231,10 +246,11 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
           </div>
           <div className="rounded-3xl bg-white px-3">
             {dishes
-              .map((x) => ({ x, bad: conflict(state, x.id, pick.d, pick.m) }))
+              .filter((dish) => canUseMeal(dish, meals[pick.m]) && (!pick.extra || (dish.grp === "กับข้าว" && dish.id !== slots[pick.d][pick.m].id)))
+              .map((x) => ({ x, bad: conflict(state, x.id, pick.d, pick.m, pick.extra) }))
               .sort((a, b) => Number(!!a.bad) - Number(!!b.bad))
               .map(({ x, bad }) => (
-                <button key={x.id} type="button" onClick={() => setSlot(pick.d, pick.m, x.id, true)}
+                <button key={x.id} type="button" onClick={() => setSlot(pick.d, pick.m, x.id, true, pick.extra)}
                   className={`flex min-h-16 w-full items-center justify-between gap-2 border-t border-mint-100 py-3 text-left first:border-t-0 ${bad ? "opacity-50" : ""}`}>
                   <span className="min-w-0 flex-1 break-words font-semibold text-ink">{x.name} <small className="font-normal text-ink-soft">{x.grp}</small></span>
                   <small className="max-w-[45%] break-words text-right text-ink-soft">{bad || "✓"}</small>
@@ -251,7 +267,12 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
           meals={mealOptions} groups={groups}
           onClose={() => setEditing(null)}
           onSaved={(dish) => {
-            setDishes((p) => (p.some((x) => x.id === dish.id) ? p.map((x) => (x.id === dish.id ? dish : x)) : [...p, dish]));
+            const nextDishes = dishes.some((x) => x.id === dish.id)
+              ? dishes.map((x) => x.id === dish.id ? dish : x) : [...dishes, dish];
+            setDishes(nextDishes);
+            const nextSlots = normalizeSlots({ days, meals, dishes: nextDishes }, slots);
+            setSlots(nextSlots);
+            persist(days, meals, nextSlots);
             setEditing(null);
           }}
           onDeleted={(id) => {
@@ -287,11 +308,11 @@ function DishSheet({ dish, meals, groups, onClose, onSaved, onDeleted, onError }
         <input className={`${inputCls} mt-1`} list="meal-groups" value={grp} onChange={(e) => setGrp(e.target.value)} />
         <datalist id="meal-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
       </label>
-      <p className="mt-3 text-xs text-ink-soft">มื้ออาหาร / ขนม (เลือกได้หลายหมวด ไม่เลือก = ทุกมื้อหลัก)</p>
+      <p className="mt-3 text-xs text-ink-soft">มื้ออาหาร / ของว่าง (เลือกได้หลายหมวด ไม่เลือก = ทุกมื้อหลัก)</p>
       <div className="mt-1 flex flex-wrap gap-2">
         {meals.map((m) => (
           <button key={m} type="button" aria-pressed={only.includes(m)} onClick={() => toggle(m)}
-            className={mealButton(m, only.includes(m))}>{m === SNACK_MEAL ? "ขนม / ของว่าง 15.00" : m}</button>
+            className={mealButton(m, only.includes(m))}>{m === SNACK_MEAL ? "ของว่าง" : m}</button>
         ))}
       </div>
       <div className="mt-4 flex gap-2">

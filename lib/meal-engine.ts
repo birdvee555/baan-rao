@@ -5,7 +5,7 @@ export const SNACK_MEAL = "ของว่าง 15.00";
 export type MealDish = { id: string; name: string; grp: string | null; meals: string[] };
 export type MealRuleKind = "repeat" | "gap" | "max" | "perday";
 export type MealRule = { id: string; kind: MealRuleKind; grp: string | null; n: number };
-export type MealSlot = { id: string | null; lock: boolean };
+export type MealSlot = { id: string | null; lock: boolean; extraId?: string | null };
 export type MealState = {
   days: number;
   meals: string[];
@@ -24,26 +24,46 @@ export function ruleText(r: Pick<MealRule, "kind" | "grp" | "n">): string {
 }
 
 /** ปรับรูปร่าง slots ให้ตรงกับจำนวนวัน/มื้อ และตัดเมนูที่ถูกลบแล้วออก */
+export function canUseMeal(dish: MealDish, meal: string): boolean {
+  if (dish.meals.length) return dish.meals.includes(meal);
+  return meal !== SNACK_MEAL || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "");
+}
+
+export function needsBreakfastPair(dish: MealDish | undefined, meal: string): boolean {
+  return meal === "เช้า" && dish?.grp === "กับข้าว";
+}
+
 export function normalizeSlots(s: Pick<MealState, "days" | "meals" | "dishes">, raw: unknown): MealSlot[][] {
-  const ids = new Set(s.dishes.map((d) => d.id));
+  const dishes = new Map(s.dishes.map((dish) => [dish.id, dish]));
   const src = Array.isArray(raw) ? (raw as MealSlot[][]) : [];
   return Array.from({ length: s.days }, (_, d) =>
     Array.from({ length: s.meals.length }, (_, m) => {
       const o = src[d]?.[m];
-      return o && o.id && ids.has(o.id) ? { id: o.id, lock: !!o.lock } : { id: null, lock: false };
+      const dish = o?.id ? dishes.get(o.id) : undefined;
+      if (!dish || !canUseMeal(dish, s.meals[m])) return { id: null, lock: false };
+      const extra = o?.extraId ? dishes.get(o.extraId) : undefined;
+      const extraId = needsBreakfastPair(dish, s.meals[m]) && extra && extra.id !== dish.id &&
+        extra.grp === "กับข้าว" && canUseMeal(extra, s.meals[m]) ? extra.id : null;
+      return { id: dish.id, lock: !!o.lock, extraId };
     }),
   );
 }
 
 /** คืนเหตุผลถ้าวางเมนู id ลงช่อง (d, m) แล้วขัดเงื่อนไข ไม่ขัดคืน "" */
-export function conflict(s: MealState, id: string, d: number, m: number): string {
+export function conflict(s: MealState, id: string, d: number, m: number, extra = false): string {
+  const expanded: MealState = {
+    ...s, meals: s.meals.flatMap((meal) => [meal, meal]),
+    slots: s.slots.map((day) => day.flatMap((slot) => [
+      { id: slot.id, lock: slot.lock }, { id: slot.extraId ?? null, lock: slot.lock },
+    ])),
+  };
+  return singleConflict(expanded, id, d, m * 2 + Number(extra));
+}
+
+function singleConflict(s: MealState, id: string, d: number, m: number): string {
   const dish = s.dishes.find((x) => x.id === id);
   if (!dish) return "ไม่พบเมนู";
-  if (dish.meals.length && !dish.meals.includes(s.meals[m])) return "ไม่ตรงมื้อ";
-  if (s.meals[m] === SNACK_MEAL && !dish.meals.includes(SNACK_MEAL) &&
-      !["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")) {
-    return "เลือกขนมหรือของว่างสำหรับมื้อนี้";
-  }
+  if (!canUseMeal(dish, s.meals[m])) return "ไม่ตรงมื้อ";
   const gid = (sid: string | null) => (sid ? s.dishes.find((x) => x.id === sid)?.grp ?? null : null);
 
   for (const r of s.rules) {
@@ -85,27 +105,37 @@ function shuffle<T>(a: T[]): T[] {
 
 /** สุ่มจัดช่องที่ไม่ล็อก (clearLocks=true = ล้างล็อกด้วย) คืน null ถ้าจัดไม่ลงตัว */
 export function generate(s: MealState, clearLocks = false): MealSlot[][] | null {
-  const slots = s.slots.map((day) => day.map((x) => (clearLocks ? { id: null, lock: false } : x.lock ? { ...x } : { id: null, lock: false })));
+  const slots = normalizeSlots(s, s.slots).map((day) => day.map((slot) =>
+    !clearLocks && slot.lock ? { ...slot } : { id: null, lock: false, extraId: null }));
   const st: MealState = { ...s, slots };
   const todo: Array<[number, number]> = [];
-  slots.forEach((day, d) => day.forEach((x, m) => { if (!x.lock) todo.push([d, m]); }));
-  const use: Record<string, number> = {};
-  slots.forEach((day) => day.forEach((x) => { if (x.id) use[x.id] = (use[x.id] ?? 0) + 1; }));
-
+  slots.forEach((day, d) => day.forEach((slot, m) => {
+    if (!slot.lock || (needsBreakfastPair(s.dishes.find((dish) => dish.id === slot.id), s.meals[m]) && !slot.extraId)) {
+      todo.push([d, m]);
+    }
+  }));
   let steps = 0;
   const bt = (i: number): boolean => {
     if (i === todo.length) return true;
     const [d, m] = todo[i];
-    const cands = shuffle(s.dishes.map((x) => x.id)).sort((a, b) => (use[a] ?? 0) - (use[b] ?? 0));
-    for (const id of cands) {
-      if (conflict(st, id, d, m)) continue;
-      slots[d][m].id = id;
-      use[id] = (use[id] ?? 0) + 1;
-      if (bt(i + 1)) return true;
-      slots[d][m].id = null;
-      use[id]--;
+    const original = { ...slots[d][m] };
+    const candidates = original.lock ? s.dishes.filter((dish) => dish.id === original.id) : shuffle([...s.dishes]);
+    for (const dish of candidates) {
       if (++steps > 30000) return false;
+      slots[d][m] = { id: null, lock: original.lock, extraId: null };
+      if (conflict(st, dish.id, d, m)) continue;
+      slots[d][m].id = dish.id;
+      if (needsBreakfastPair(dish, s.meals[m])) {
+        for (const partner of shuffle([...s.dishes])) {
+          if (++steps > 30000) return false;
+          if (partner.id === dish.id || partner.grp !== "กับข้าว" || conflict(st, partner.id, d, m, true)) continue;
+          slots[d][m].extraId = partner.id;
+          if (bt(i + 1)) return true;
+          slots[d][m].extraId = null;
+        }
+      } else if (bt(i + 1)) return true;
     }
+    slots[d][m] = original;
     return false;
   };
   return bt(0) ? slots : null;

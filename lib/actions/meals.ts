@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireMember } from "../auth";
 import { db } from "../db";
 import { pingFamily } from "../realtime";
-import type { MealDish, MealRule, MealRuleKind, MealSlot } from "../meal-engine";
+import { normalizeSlots, type MealDish, type MealRule, type MealRuleKind, type MealSlot } from "../meal-engine";
 
 type Fail = { ok: false; error: string };
 
@@ -90,9 +90,10 @@ export async function saveMealPlan(input: { days: number; meals: string[]; slots
   const days = Math.max(1, Math.min(31, Math.floor(Number(input.days) || 7)));
   const meals = (input.meals ?? []).map((m) => String(m).trim().slice(0, 30)).filter(Boolean).slice(0, 6);
   if (!meals.length) return { ok: false, error: "ต้องมีอย่างน้อย 1 มื้อ" };
-  const slots = (input.slots ?? []).slice(0, days).map((day) =>
-    (day ?? []).slice(0, meals.length).map((s) => ({ id: s?.id ? String(s.id) : null, lock: !!s?.lock })),
-  );
+  const { data: dishes, error: dishesError } = await db().from("meal_dishes")
+    .select("id,name,grp,meals").eq("family_id", family.id);
+  if (dishesError) return { ok: false, error: "ตรวจสอบเมนูไม่สำเร็จ กรุณาลองใหม่" };
+  const slots = normalizeSlots({ days, meals, dishes: (dishes ?? []) as MealDish[] }, input.slots);
   const { error } = await db()
     .from("meal_plans")
     .upsert({ family_id: family.id, days, meals, slots, updated_at: new Date().toISOString() });
