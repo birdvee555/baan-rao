@@ -31,10 +31,13 @@ export function parseLinkCode(code: string): string | null {
 }
 
 // ───────── ส่งข้อความ ─────────
+export type TelegramMessageOptions = { parse_mode?: "HTML"; reply_markup?: { inline_keyboard: Array<Array<{ text: string; url: string }>> }; };
+
 export async function tgSend(
   chatId: number | string,
   text: string,
   token?: string,
+  options?: TelegramMessageOptions,
 ): Promise<"ok" | "blocked" | "error"> {
   const activeToken = token || process.env.TELEGRAM_BOT_TOKEN;
   if (!activeToken) return "error";
@@ -42,7 +45,7 @@ export async function tgSend(
     const res = await fetch(`${API}/bot${activeToken}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true, ...options }),
       signal: AbortSignal.timeout(5000),
     });
     if (res.ok) return "ok";
@@ -226,6 +229,7 @@ export async function notifyOthers(
   familyId: string,
   text: string,
   botToken?: string,
+  options?: TelegramMessageOptions,
 ): Promise<void> {
   try {
     const recipientList: Array<{ id: string; chat_id: number; isRecipientTable: boolean }> = [];
@@ -297,7 +301,7 @@ export async function notifyOthers(
 
     await Promise.all(
       Array.from(uniqueChatMap.entries()).map(async ([chatId, info]) => {
-        const result = await tgSend(chatId, text, botToken);
+        const result = await tgSend(chatId, text, botToken, options);
         if (result === "blocked") {
           if (info.isRecipientTable) {
             await db().from("telegram_recipients").update({ enabled: false }).eq("id", info.id);

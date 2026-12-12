@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { relDay, thaiDate, thaiTime } from "@/lib/format";
+import { buildAppointmentReminder } from "@/lib/appointment-message";
 import { notifyOthers } from "@/lib/telegram";
 import { getFamilyTelegramConfig } from "@/lib/telegram-config";
 
@@ -66,37 +66,10 @@ export async function GET(req: Request) {
           try {
             const rawPerson = a.person;
             const person = Array.isArray(rawPerson) ? rawPerson[0] : rawPerson;
-            const personName = person?.name || "คนในบ้าน";
-            const personAvatar = person?.avatar || "🧒";
-            const timeStr = thaiTime(a.appointment_at);
-            const dateStr = thaiDate(a.appointment_at);
-            const relStr = relDay(a.appointment_at, now);
-            const appUrl = process.env.APP_URL ? process.env.APP_URL.replace(/\/$/, "") : "";
-
-            const lines = [
-              "📅 แจ้งเตือนนัดหมาย",
-              "",
-              `👤 ${personName} (${personAvatar})`,
-              `📌 ${a.title}`,
-              `🕒 ${relStr} (${dateStr}) เวลา ${timeStr} น.`,
-            ];
-            if (a.category) {
-              lines.push(`🏷️ หมวดหมู่: ${a.category}`);
-            }
-            if (a.location) {
-              lines.push(`📍 สถานที่: ${a.location}`);
-            }
-            if (a.note) {
-              lines.push(`📝 หมายเหตุ: ${a.note}`);
-            }
-            if (appUrl) {
-              lines.push("", `👉 ${appUrl}/appointments`);
-            }
-
-            const text = lines.join("\n");
+            const message = buildAppointmentReminder(a, person, process.env.APP_URL || "", now);
             const tgConfig = await getFamilyTelegramConfig(a.family_id);
             if (tgConfig.isEnabled && (tgConfig.botToken || process.env.TELEGRAM_BOT_TOKEN)) {
-              await notifyOthers(a.family_id, text, tgConfig.botToken || undefined);
+              await notifyOthers(a.family_id, message.text, tgConfig.botToken || undefined, message.options);
             }
 
             // บันทึกว่าเตือนแล้ว เพื่อไม่ให้ส่งซ้ำ
