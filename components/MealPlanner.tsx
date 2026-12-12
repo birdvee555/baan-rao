@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
+import { bangkokToday, validMealDate, addMealDays, mealDayOffset } from "@/lib/meal-dates";
 import Sheet from "@/components/Sheet";
 import {
   conflict, generate, normalizeSlots, ruleText, SNACK_MEAL, canUseMeal, needsBreakfastPair, canPairBreakfast,
@@ -14,7 +15,7 @@ import {
 type Props = {
   initialDishes: MealDish[];
   initialRules: MealRule[];
-  initialPlan: { days: number; meals: string[]; slots: unknown };
+  initialPlan: { start_date?: string | null; days: number; meals: string[]; slots: unknown };
 };
 
 const KINDS: Array<{ k: MealRuleKind; label: string; unit: string; needGrp: boolean }> = [
@@ -43,15 +44,14 @@ function mealButton(meal: string, selected: boolean) {
   return `min-h-11 max-w-full rounded-2xl border px-3 py-2 text-sm font-bold break-words ${mealColor(meal)} ${selected ? "ring-2 ring-ink ring-offset-2" : "border-dashed"}`;
 }
 
-function dayLabel(d: number) {
-  const t = new Date();
-  t.setDate(t.getDate() + d);
-  return t.toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "short" });
+function dayLabel(start: string, d: number) {
+  return new Date(addMealDays(start, d) + "T00:00:00Z").toLocaleDateString("th-TH", { timeZone: "UTC", weekday: "long", day: "numeric", month: "short", year: "numeric" });
 }
 
 export default function MealPlanner({ initialDishes, initialRules, initialPlan }: Props) {
   const [dishes, setDishes] = useState(initialDishes);
   const [rules, setRules] = useState(initialRules);
+  const [startDate, setStartDate] = useState(initialPlan.start_date || bangkokToday());
   const [days, setDays] = useState(initialPlan.days);
   const [meals, setMeals] = useState(initialPlan.meals);
   const [slots, setSlots] = useState(() => normalizeSlots({ days: initialPlan.days, meals: initialPlan.meals, dishes: initialDishes }, initialPlan.slots));
@@ -62,7 +62,8 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const [pick, setPick] = useState<{ d: number; m: number; extra?: boolean } | null>(null);
   const [editing, setEditing] = useState<MealDish | "new" | null>(null);
   const [busy, start] = useTransition();
-  const [draftDays, setDraftDays] = useState(String(initialPlan.days));
+  const [draftStart, setDraftStart] = useState(startDate);
+  const [draftEnd, setDraftEnd] = useState(addMealDays(startDate, initialPlan.days - 1));
   const [draftMeals, setDraftMeals] = useState(initialPlan.meals.join(", "));
 
   const groups = useMemo(() => [...new Set(["ขนม/ของว่าง", ...dishes.map((d) => d.grp).filter((g): g is string => !!g)])], [dishes]);
@@ -74,20 +75,23 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
   const state: MealState = { days, meals, slots, dishes, rules };
   const dishOf = (id: string | null) => (id ? dishes.find((d) => d.id === id) : undefined);
 
-  function persist(nd = days, nm = meals, ns = slots) {
+  function persist(nd = days, nm = meals, ns = slots, date = startDate) {
     setMsg("");
     start(async () => {
-      const r = await saveMealPlan({ days: nd, meals: nm, slots: ns });
+      const r = await saveMealPlan({ start_date: date, days: nd, meals: nm, slots: ns });
       if (!r.ok) setMsg(r.error);
     });
   }
 
-  function reshape(nd: number, nm: string[]) {
-    const ns = normalizeSlots({ days: nd, meals: nm, dishes }, slots);
-    setDays(nd); setMeals(nm); setSlots(ns); persist(nd, nm, ns);
+  function reshape(nd: number, nm: string[], date: string) {
+    const offset = mealDayOffset(startDate, date);
+    const remapped = Array.from({ length: nd }, (_, day) => nm.map((meal) => slots[day + offset]?.[meals.indexOf(meal)] ?? { id: null, lock: false }));
+    const ns = normalizeSlots({ days: nd, meals: nm, dishes }, remapped);
+    setStartDate(date); setDays(nd); setMeals(nm); setSlots(ns); setPick(null); persist(nd, nm, ns, date);
   }
 
   function run(clearLocks: boolean) {
+    if (draftStart !== startDate || draftEnd !== addMealDays(startDate, days - 1)) { setMsg("กรุณาบันทึกช่วงวันที่ก่อนสุ่มเมนู"); return; }
     const missingMeal = meals.find((meal, m) => slots.some((day) => !day[m].manual) && !dishes.some((dish) => canUseMeal(dish, meal)));
     if (missingMeal) { setMsg(`ยังไม่มีเมนูสำหรับมื้อ ${missingMeal} กรุณาเพิ่มเมนูหรือเลือกช่วงเวลาให้เมนูก่อน`); return; }
     const res = generate(state, clearLocks);
@@ -131,6 +135,29 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
 
       {tab === "plan" && (
         <>
+          <form className="grid gap-3 rounded-3xl border border-mint-100 bg-white p-3 sm:grid-cols-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const nextMeals = [...new Set(draftMeals.split(",").map((m) => m.trim().slice(0, 30)).filter(Boolean))].slice(0, 6);
+              if (!nextMeals.length) { setMsg("กรุณาระบุอย่างน้อย 1 มื้อ"); return; }
+              setDraftMeals(nextMeals.join(", "));
+              if (!validMealDate(draftStart) || !validMealDate(draftEnd)) { setMsg("กรุณาเลือกวันที่ให้ถูกต้อง"); return; }
+              const count = mealDayOffset(draftStart, draftEnd) + 1;
+              if (count < 1 || count > 31) { setMsg("เลือกช่วงวันที่ได้ 1–31 วัน โดยวันสิ้นสุดต้องไม่ก่อนวันเริ่มต้น"); return; }
+              reshape(count, nextMeals, draftStart);
+            }}>
+            <label className="min-w-0 text-xs text-ink-soft">วันที่เริ่มต้น
+              <input className={inputCls} type="date" required disabled={busy} value={draftStart} onChange={(e) => setDraftStart(e.target.value)} />
+            </label>
+            <label className="min-w-0 text-xs text-ink-soft">วันที่สิ้นสุด
+              <input className={inputCls} type="date" required disabled={busy} min={draftStart} max={validMealDate(draftStart) ? addMealDays(draftStart, 30) : undefined} value={draftEnd} onChange={(e) => setDraftEnd(e.target.value)} />
+            </label>
+            <p className="text-xs text-ink-soft sm:col-span-2">เลือกได้สูงสุด 31 วัน รวมวันเริ่มต้นและวันสิ้นสุด เมนูเดิมในวันที่ตรงกันจะยังอยู่</p>
+            <label className="min-w-0 text-xs text-ink-soft">ชื่อมื้อ (คั่นด้วยเครื่องหมายจุลภาค)
+              <input className={inputCls} required value={draftMeals} onChange={(e) => setDraftMeals(e.target.value)} />
+            </label>
+            <button type="submit" disabled={busy} className={btnCls + " sm:col-span-2"}>บันทึกการตั้งค่าแผน</button>
+          </form>
           {dishes.length === 0 ? (
             <div className="rounded-3xl border border-mint-200 bg-white p-4 text-center">
               <p className="text-sm text-ink-soft">ยังไม่มีเมนู</p>
@@ -164,23 +191,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
               setSlots(ns); persist(days, meals, ns);
             }}>ล้างเมนูที่สุ่ม</button>
           </div>
-          <form className="grid gap-3 rounded-3xl border border-mint-100 bg-white p-3 sm:grid-cols-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const nextMeals = [...new Set(draftMeals.split(",").map((m) => m.trim().slice(0, 30)).filter(Boolean))].slice(0, 6);
-              if (!nextMeals.length) { setMsg("กรุณาระบุอย่างน้อย 1 มื้อ"); return; }
-              setDraftMeals(nextMeals.join(", "));
-              reshape(Number(draftDays), nextMeals);
-            }}>
-            <label className="min-w-0 text-xs text-ink-soft">จำนวนวัน
-              <input className={inputCls} type="number" min={1} max={31} required value={draftDays}
-                onChange={(e) => setDraftDays(e.target.value)} />
-            </label>
-            <label className="min-w-0 text-xs text-ink-soft">ชื่อมื้อ (คั่นด้วยเครื่องหมายจุลภาค)
-              <input className={inputCls} required value={draftMeals} onChange={(e) => setDraftMeals(e.target.value)} />
-            </label>
-            <button type="submit" disabled={busy} className={btnCls + " sm:col-span-2"}>บันทึกการตั้งค่าแผน</button>
-          </form>
+
 
           {meals.includes(SNACK_MEAL) && !dishes.some((dish) => dish.meals.includes(SNACK_MEAL) || ["ขนม", "ของว่าง", "ขนม/ของว่าง"].includes(dish.grp ?? "")) && (
             <div className="rounded-2xl bg-air-100 p-3 text-sm text-ink">
@@ -192,7 +203,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
           <p className="text-xs text-ink-soft">สุ่มเช้า กลางวัน และของว่าง มื้อเย็นเลือกเองได้ ช่องที่ล็อกจะคงไว้ มื้อเช้ากับข้าวจัดให้ 2 อย่าง ต้มจืดได้ไม่เกิน 1 อย่าง</p>
           {slots.map((day, d) => (
             <div key={d} className="rounded-3xl border border-mint-100 bg-white p-3">
-              <div className="mb-1 font-bold text-ink">{dayLabel(d)}</div>
+              <div className="mb-1 font-bold text-ink">{dayLabel(startDate, d)}</div>
               {day.map((s, m) => {
                 const x = dishOf(s.id);
                 const partner = dishOf(s.extraId ?? null);
@@ -278,7 +289,7 @@ export default function MealPlanner({ initialDishes, initialRules, initialPlan }
       )}
 
       {pick && (
-        <Sheet title={`${dayLabel(pick.d)} · ${meals[pick.m]}`} onClose={() => setPick(null)}>
+        <Sheet title={`${dayLabel(startDate, pick.d)} · ${meals[pick.m]}`} onClose={() => setPick(null)}>
           {needsBreakfastPair(dishOf(slots[pick.d][pick.m].id), meals[pick.m]) && (
             <div className="mb-3 flex flex-wrap gap-2">
               <button type="button" aria-pressed={!pick.extra} className={btnSec} onClick={() => setPick({ ...pick, extra: false })}>กับข้าวอย่างที่ 1</button>

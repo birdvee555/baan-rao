@@ -1,5 +1,6 @@
 "use server";
 
+import { validMealDate } from "../meal-dates";
 import { revalidatePath } from "next/cache";
 import { requireMember } from "../auth";
 import { db } from "../db";
@@ -86,8 +87,9 @@ export async function deleteMealRule(id: string): Promise<{ ok: true } | Fail> {
   return { ok: true };
 }
 
-export async function saveMealPlan(input: { days: number; meals: string[]; slots: MealSlot[][] }): Promise<{ ok: true } | Fail> {
+export async function saveMealPlan(input: { start_date: string; days: number; meals: string[]; slots: MealSlot[][] }): Promise<{ ok: true } | Fail> {
   const { family } = await requireMember();
+  if (!validMealDate(input.start_date)) return { ok: false, error: "กรุณาเลือกวันที่เริ่มต้นให้ถูกต้อง" };
   const days = Math.max(1, Math.min(31, Math.floor(Number(input.days) || 7)));
   const meals = (input.meals ?? []).map((m) => String(m).trim().slice(0, 30)).filter(Boolean).slice(0, 6);
   if (!meals.length) return { ok: false, error: "ต้องมีอย่างน้อย 1 มื้อ" };
@@ -97,7 +99,7 @@ export async function saveMealPlan(input: { days: number; meals: string[]; slots
   const slots = normalizeSlots({ days, meals, dishes: (dishes ?? []) as MealDish[] }, input.slots);
   const { error } = await db()
     .from("meal_plans")
-    .upsert({ family_id: family.id, days, meals, slots, updated_at: new Date().toISOString() });
+    .upsert({ family_id: family.id, start_date: input.start_date, days, meals, slots, updated_at: new Date().toISOString() });
   if (error) return { ok: false, error: "บันทึกแผนไม่สำเร็จ" };
   await changed(family.realtime_key);
   return { ok: true };

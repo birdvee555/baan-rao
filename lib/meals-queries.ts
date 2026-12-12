@@ -2,7 +2,7 @@ import { cache } from "react";
 import { db } from "./db";
 import { SNACK_MEAL, type MealDish, type MealRule } from "./meal-engine";
 
-export type MealPlanRow = { days: number; meals: string[]; slots: unknown };
+export type MealPlanRow = { start_date?: string | null; days: number; meals: string[]; slots: unknown };
 
 export const getMealData = cache(async (familyId: string) => {
   const empty = { dishes: [] as MealDish[], rules: [] as MealRule[], plan: { days: 7, meals: ["เช้า", "กลางวัน", SNACK_MEAL, "เย็น"], slots: [] } as MealPlanRow };
@@ -10,7 +10,7 @@ export const getMealData = cache(async (familyId: string) => {
     const [d, r, p] = await Promise.all([
       db().from("meal_dishes").select("id,name,grp,meals,homemade").eq("family_id", familyId).order("created_at"),
       db().from("meal_rules").select("id,kind,grp,n").eq("family_id", familyId).order("created_at"),
-      db().from("meal_plans").select("days,meals,slots").eq("family_id", familyId).maybeSingle(),
+      db().from("meal_plans").select("days,meals,slots,start_date").eq("family_id", familyId).maybeSingle(),
     ]);
     const plan = (p.data as MealPlanRow | null) ?? empty.plan;
     // Insert the new slot by name so an existing dinner keeps its menu and lock.
